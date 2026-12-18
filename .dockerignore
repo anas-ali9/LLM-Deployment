@@ -1,0 +1,13 @@
+venv/
+.git/
+models/
+chroma_data/
+mlflow/artifacts/
+mlflow/*.db*
+mlruns/
+mlartifacts/
+__pycache__/
+**/__pycache__/
+*.gguf
+*.bak
+.env

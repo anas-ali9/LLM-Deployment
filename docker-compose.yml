@@ -1,0 +1,81 @@
+services:
+
+  chromadb:
+    image: chromadb/chroma:1.5.9
+    container_name: llm-chromadb
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./chroma_data:/data
+    environment:
+      IS_PERSISTENT: "TRUE"
+
+  mlflow:
+    image: llm-mlflow:v1
+    container_name: llm-tracking
+    working_dir: /home/demo/LLM-Deployment
+    volumes:
+      - ./mlflow:/home/demo/LLM-Deployment/mlflow
+    ports:
+      - "5001:5001"
+    command:
+      - mlflow
+      - server
+      - --backend-store-uri
+      - sqlite:///mlflow/tracking.db
+      - --default-artifact-root
+      - ./mlflow/artifacts
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5001"
+      - --workers
+      - "1"
+      - --allowed-hosts
+      - "*"
+
+  model-serving:
+    image: llm-mlflow:v1
+    container_name: llm-serving
+    working_dir: /home/demo/LLM-Deployment
+    volumes:
+      - ./mlflow:/home/demo/LLM-Deployment/mlflow
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5001
+      PYTHONPATH: /home/demo/LLM-Deployment/mlflow
+    ports:
+      - "5002:5002"
+    depends_on:
+      - mlflow
+    command:
+      - mlflow
+      - models
+      - serve
+      - -m
+      - models:/Qwen-Property-Law/2
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5002"
+      - --env-manager
+      - local
+      - --workers
+      - "1"
+      - --timeout
+      - "600"
+
+  streamlit:
+    image: llm-streamlit:v1
+    container_name: llm-streamlit
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./models/embedding:/app/models/embedding:ro
+    environment:
+      CHROMA_HOST: chromadb
+      CHROMA_PORT: "8000"
+      MODEL_URL: http://model-serving:5002/invocations
+    depends_on:
+      - chromadb
+      - model-serving
+

@@ -1,0 +1,16 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+ENV PYTHONUNBUFFERED=1
+ENV OMP_NUM_THREADS=2
+
+COPY docker/requirements-mlflow.txt /tmp/requirements.txt
+
+RUN pip install --no-cache-dir \
+    --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu \
+    -r /tmp/requirements.txt
+
+COPY mlflow/qwen_model.py /app/mlflow/qwen_model.py
+
+EXPOSE 5001 5002
