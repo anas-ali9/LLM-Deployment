@@ -47,11 +47,30 @@ pipeline {
                 '''
             }
         }
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh '''
+                export KUBECONFIG=/var/lib/jenkins/.kube/config
+
+                docker save llm-streamlit:${IMAGE_TAG} | docker exec -i minikube ctr -n k8s.io images import -
+
+                docker save llm-mlflow:${IMAGE_TAG} | docker exec -i minikube ctr -n k8s.io images import -
+
+                kubectl apply -f k8s/deployment.yaml
+
+                kubectl rollout restart deployment/streamlit deployment/mlflow deployment/model-serving -n llm-system
+
+                kubectl get deployments -n llm-system
+                kubectl get pods -n llm-system
+                '''
+            }
+        }
+
     }
 
     post {
         success {
-            echo 'CI pipeline completed successfully!'
+            echo 'CI/CD pipeline completed successfully!'
         }
         failure {
             echo 'Pipeline failed. Check console output.'
