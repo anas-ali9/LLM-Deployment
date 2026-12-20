@@ -49,6 +49,8 @@ metadata:
   name: mlflow
   namespace: llm-system
 spec:
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:
@@ -107,6 +109,8 @@ metadata:
   name: model-serving
   namespace: llm-system
 spec:
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:
@@ -126,7 +130,7 @@ spec:
             - models
             - serve
             - -m
-            - models:/Qwen-Property-Law/2
+            - /home/demo/LLM-Deployment/mlflow/artifacts/1/models/m-3f54b12175f4494eac8c96533cd536a2/artifacts
             - --host
             - "0.0.0.0"
             - --port
