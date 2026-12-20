@@ -1,0 +1,231 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chromadb
+  namespace: llm-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: chromadb
+  template:
+    metadata:
+      labels:
+        app: chromadb
+    spec:
+      containers:
+        - name: chromadb
+          image: chromadb/chroma:1.5.9
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          env:
+            - name: IS_PERSISTENT
+              value: "TRUE"
+          volumeMounts:
+            - name: chroma-data
+              mountPath: /data
+      volumes:
+        - name: chroma-data
+          hostPath:
+            path: /mnt/llm-project/chroma_data
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: chromadb
+  namespace: llm-system
+spec:
+  selector:
+    app: chromadb
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mlflow
+  namespace: llm-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mlflow
+  template:
+    metadata:
+      labels:
+        app: mlflow
+    spec:
+      containers:
+        - name: mlflow
+          image: llm-mlflow:v1
+          imagePullPolicy: IfNotPresent
+          workingDir: /home/demo/LLM-Deployment
+          command: ["mlflow"]
+          args:
+            - server
+            - --backend-store-uri
+            - sqlite:///mlflow/tracking.db
+            - --default-artifact-root
+            - ./mlflow/artifacts
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "5001"
+            - --workers
+            - "1"
+            - --allowed-hosts
+            - "*"
+          ports:
+            - containerPort: 5001
+          volumeMounts:
+            - name: mlflow-data
+              mountPath: /home/demo/LLM-Deployment/mlflow
+      volumes:
+        - name: mlflow-data
+          hostPath:
+            path: /mnt/llm-project/mlflow
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mlflow
+  namespace: llm-system
+spec:
+  selector:
+    app: mlflow
+  ports:
+    - port: 5001
+      targetPort: 5001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-serving
+  namespace: llm-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-serving
+  template:
+    metadata:
+      labels:
+        app: model-serving
+    spec:
+      containers:
+        - name: model-serving
+          image: llm-mlflow:v1
+          imagePullPolicy: IfNotPresent
+          workingDir: /home/demo/LLM-Deployment
+          command: ["mlflow"]
+          args:
+            - models
+            - serve
+            - -m
+            - models:/Qwen-Property-Law/2
+            - --host
+            - "0.0.0.0"
+            - --port
+            - "5002"
+            - --env-manager
+            - local
+            - --workers
+            - "1"
+            - --timeout
+            - "600"
+          env:
+            - name: MLFLOW_TRACKING_URI
+              value: "http://mlflow:5001"
+            - name: PYTHONPATH
+              value: "/home/demo/LLM-Deployment/mlflow"
+            - name: OMP_NUM_THREADS
+              value: "2"
+          ports:
+            - containerPort: 5002
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 5002
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          volumeMounts:
+            - name: mlflow-data
+              mountPath: /home/demo/LLM-Deployment/mlflow
+      volumes:
+        - name: mlflow-data
+          hostPath:
+            path: /mnt/llm-project/mlflow
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model-serving
+  namespace: llm-system
+spec:
+  selector:
+    app: model-serving
+  ports:
+    - port: 5002
+      targetPort: 5002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: streamlit
+  namespace: llm-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: streamlit
+  template:
+    metadata:
+      labels:
+        app: streamlit
+    spec:
+      containers:
+        - name: streamlit
+          image: llm-streamlit:v1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8501
+          env:
+            - name: CHROMA_HOST
+              value: "chromadb"
+            - name: CHROMA_PORT
+              value: "8000"
+            - name: MODEL_URL
+              value: "http://model-serving:5002/invocations"
+          readinessProbe:
+            httpGet:
+              path: /_stcore/health
+              port: 8501
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          volumeMounts:
+            - name: embedding-model
+              mountPath: /app/models/embedding
+              readOnly: true
+      volumes:
+        - name: embedding-model
+          hostPath:
+            path: /mnt/llm-project/models/embedding
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: streamlit
+  namespace: llm-system
+spec:
+  selector:
+    app: streamlit
+  ports:
+    - port: 8501
+      targetPort: 8501
+  type: NodePort
